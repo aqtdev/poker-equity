@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PokerEQ — range vs range equity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  :root {
+    --felt:      #0E1912;  /* midnight card-room felt */
+    --felt-2:    #152218;  /* raised felt panel */
+    --felt-3:    #1C2C20;  /* hover felt */
+    --card:      #F5EFDF;  /* card-stock ivory */
+    --card-dim:  #E7DfC9;
+    --ink:       #1C170E;  /* playing-card ink */
+    --pip-red:   #B3372C;  /* suit red */
+    --brass:     #A08D5B;  /* brass rail */
+    --brass-dim: #6E6244;
+    --muted:     #8FA096;  /* felt-tinted grey text */
+    --p1: #C8A24A; --p2: #4E8AA8; --p3: #A85D4E;
+    --p4: #6C9A5B; --p5: #9A6CA8; --p6: #B0B0B0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--felt); color: var(--card); }
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 14px; line-height: 1.5;
+    min-height: 100vh;
+  }
+  ::selection { background: var(--brass); color: var(--ink); }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--brass); outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  /* ---- header: brass rail ---- */
+  header {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--brass-dim);
+    padding-bottom: 18px; margin-bottom: 26px;
+  }
+  h1 {
+    font-family: 'Instrument Serif', serif; font-weight: 400;
+    font-size: 34px; letter-spacing: 0.5px; color: var(--card);
+  }
+  h1 .pip { color: var(--pip-red); }
+  .tagline { color: var(--muted); font-size: 13px; }
+  .tagline em { color: var(--brass); font-style: normal; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 28px; }
+  @media (max-width: 960px) { .cols { grid-template-columns: 1fr; } }
+
+  .panel-label {
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+    letter-spacing: 2.5px; text-transform: uppercase;
+    color: var(--brass); margin-bottom: 10px;
+  }
+
+  /* ---- 13x13 grid: the signature ---- */
+  .grid13 {
+    display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px;
+    user-select: none; touch-action: none;
+  }
+  .cell {
+    aspect-ratio: 1; border-radius: 4px;
+    border: 1px solid rgba(160,141,91,0.22);
+    background: var(--felt-2);
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; font-weight: 500;
+    display: flex; align-items: center; justify-content: center;
+    position: relative; overflow: hidden;
+    transition: background 80ms, color 80ms;
+    padding: 0;
+  }
+  .cell:hover { background: var(--felt-3); }
+  .cell.pair { border-color: rgba(160,141,91,0.5); }
+  .cell.on {
+    background: var(--card); color: var(--ink); border-color: var(--card);
+    font-weight: 600;
+  }
+  .cell.on.suited { color: var(--pip-red); }
+  .cell .frac {
+    position: absolute; left: 0; bottom: 0; top: auto; height: 4px;
+    background: var(--brass);
+  }
+  .cell.partial { color: var(--card-dim); }
+  .grid-hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  /* ---- ivory card panels ---- */
+  .cardpanel {
+    background: var(--card); color: var(--ink);
+    border-radius: 8px; padding: 16px 18px;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.4), 0 6px 22px rgba(0,0,0,0.35);
+  }
+  .cardpanel + .cardpanel { margin-top: 18px; }
+  .cardpanel .panel-label { color: var(--pip-red); }
+
+  /* ---- players ---- */
+  .player-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .ptab {
+    border: 1.5px solid transparent; border-radius: 6px;
+    background: transparent; color: var(--ink);
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600;
+    padding: 4px 9px; display: flex; align-items: center; gap: 6px;
+  }
+  .ptab .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .ptab.active { border-color: var(--ink); }
+  .ptab-x { border: none; background: none; color: #999; font-size: 13px; padding: 0 2px; }
+  .ptab-x:hover { color: var(--pip-red); }
+  .addp {
+    border: 1.5px dashed #b9ad91; border-radius: 6px; background: none;
+    color: #7a6f55; font-size: 12px; padding: 4px 10px;
+  }
+  .addp:hover { border-color: var(--ink); color: var(--ink); }
+
+  .range-input {
+    width: 100%; border: 1.5px solid #c9bda0;
+    border-radius: 6px; background: #FBF7EC;
+    font-family: 'IBM Plex Mono', monospace; font-size: 13px;
+    color: var(--ink); padding: 9px 11px; margin-top: 8px;
+  }
+  .range-input.bad { border-color: var(--pip-red); }
+  .range-meta { font-size: 12px; color: #7a6f55; margin-top: 6px; min-height: 18px;
+    font-family: 'IBM Plex Mono', monospace; }
+  .range-meta .err { color: var(--pip-red); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .preset {
+    border: 1px solid #c9bda0; background: none; border-radius: 999px;
+    font-size: 11.5px; color: #5d543e; padding: 3px 11px;
+  }
+  .preset:hover { border-color: var(--ink); color: var(--ink); }
+
+  /* ---- board picker ---- */
+  .deck { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; margin-top: 8px; }
+  .dcard {
+    aspect-ratio: 5/6; border-radius: 3px; border: 1px solid #c9bda0;
+    background: #FBF7EC; font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px; font-weight: 600; line-height: 1.1;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 0;
+  }
+  .dcard.red { color: var(--pip-red); }
+  .dcard.blk { color: var(--ink); }
+  .dcard.used-board { background: var(--ink); color: var(--card); border-color: var(--ink); }
+  .dcard.used-board.red { color: #E8A199; }
+  .dcard.used-dead { background: #cfc5aa; color: #8a8064; text-decoration: line-through; }
+  .dcard:disabled { opacity: 0.35; cursor: not-allowed; }
+  .board-slots { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .slot {
+    width: 38px; height: 52px; border-radius: 4px;
+    border: 1.5px dashed #c9bda0; background: #FBF7EC;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'IBM Plex Mono', monospace; font-weight: 600; font-size: 13px;
+  }
+  .slot.filled { border-style: solid; border-color: var(--ink); }
+  .slot.red { color: var(--pip-red); }
+  .slot-name { font-size: 10px; color: #9a8f72; text-align: center; margin-top: 3px;
+    font-family: 'IBM Plex Mono', monospace; letter-spacing: 1px; }
+  .click-mode { display: flex; gap: 4px; margin-left: auto; }
+  .click-mode button {
+    border: 1px solid #c9bda0; background: none; border-radius: 5px;
+    font-size: 11px; padding: 3px 10px; color: #5d543e;
+  }
+  .click-mode button.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
+
+  /* ---- controls ---- */
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  select, .trials-in {
+    border: 1.5px solid #c9bda0; border-radius: 6px; background: #FBF7EC;
+    font-family: 'IBM Plex Mono', monospace; font-size: 12.5px;
+    color: var(--ink); padding: 7px 9px;
+  }
+  .trials-in { width: 110px; }
+  .go {
+    border: none; border-radius: 6px;
+    background: var(--pip-red); color: var(--card);
+    font-family: 'Instrument Serif', serif; font-size: 19px; letter-spacing: 0.5px;
+    padding: 9px 26px;
+    box-shadow: 0 2px 0 #7d251d;
+  }
+  .go:hover { background: #C13E32; }
+  .go:active { transform: translateY(1px); box-shadow: 0 1px 0 #7d251d; }
+  .go:disabled { opacity: 0.55; cursor: wait; }
+
+  /* ---- results ---- */
+  .results { margin-top: 18px; }
+  .res-row { margin-bottom: 14px; }
+  .res-head { display: flex; align-items: baseline; gap: 8px;
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+  .res-head .dot { width: 9px; height: 9px; border-radius: 50%; flex: none;
+    align-self: center; }
+  .res-head .rng { color: #5d543e; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; max-width: 46%; }
+  .res-head .eq { margin-left: auto; font-size: 17px; font-weight: 600; color: var(--ink); }
+  .bar { height: 14px; border-radius: 3px; background: #E4DBC2; margin-top: 5px;
+    overflow: hidden; }
+  .bar .fill { height: 100%; border-radius: 3px 0 0 3px; transition: width 300ms ease; }
+  .res-sub { font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+    color: #8a8064; margin-top: 4px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .res-meta {
+    border-top: 1px solid #d8cfb4; margin-top: 14px; padding-top: 10px;
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #8a8064;
+    display: flex; gap: 16px; flex-wrap: wrap;
+  }
+  .res-meta .badge { color: var(--pip-red); }
+  .err-banner {
+    background: #F3E0DC; border: 1px solid var(--pip-red); color: #7d251d;
+    border-radius: 6px; padding: 10px 12px; margin-top: 14px;
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+  }
+  .empty-note { color: #8a8064; font-size: 13px; margin-top: 14px; font-style: italic;
+    font-family: 'Instrument Serif', serif; font-size: 16px; }
+
+  footer { margin-top: 40px; color: var(--muted); font-size: 12px;
+    border-top: 1px solid var(--brass-dim); padding-top: 14px; }
+  footer b { color: var(--brass); font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useCallback } = React;
+
+/* ---------------- constants ---------------- */
+const RANKS = "AKQJT98765432";                 // display order, high first
+const SUITS = [["s","♠","blk"],["h","♥","red"],["d","♦","red"],["c","♣","blk"]];
+const PCOLORS = ["var(--p1)","var(--p2)","var(--p3)","var(--p4)","var(--p5)","var(--p6)"];
+const PRESETS = [
+  ["Premiums",   "QQ+, AKs, AKo"],
+  ["UTG open",   "77+, ATs+, KJs+, QJs, AJo+, KQo"],
+  ["BTN open",   "22+, A2s+, K7s+, Q8s+, J8s+, T7s+, 96s+, 86s+, 75s+, 64s+, 54s, A7o+, K9o+, Q9o+, J9o+, T8o+, 98o"],
+  ["3-bet",      "TT+, AQs+, A5s-A4s, AQo+"],
+  ["Pairs",      "22+"],
+  ["Random",     "random"],
+];
+
+/* cell id for grid row i, col j (i,j indexes into RANKS) */
+function cellId(i, j) {
+  if (i === j) return RANKS[i] + RANKS[i];
+  if (j > i)  return RANKS[i] + RANKS[j] + "s";   // upper triangle = suited
+  return RANKS[j] + RANKS[i] + "o";               // lower triangle = offsuit
+}
+
+/* compress a set of fully-selected cells into range text */
+function cellsToText(cells) {
+  const has = c => cells.has(c);
+  const parts = [];
+  // pairs: RANKS index 0(A) .. 12(2); find runs
+  let i = 0;
+  while (i < 13) {
+    const r = RANKS[i];
+    if (has(r + r)) {
+      let j = i;
+      while (j + 1 < 13 && has(RANKS[j+1] + RANKS[j+1])) j++;
+      if (i === 0 && j === 0) parts.push("AA");
+      else if (i === 0) parts.push(RANKS[j] + RANKS[j] + "+");
+      else if (i === j) parts.push(r + r);
+      else parts.push(r + r + "-" + RANKS[j] + RANKS[j]);
+      i = j + 1;
+    } else i++;
+  }
+  // suited/offsuit: for each high rank, kicker runs
+  for (const suffix of ["s", "o"]) {
+    for (let hi = 0; hi < 12; hi++) {
+      let k = hi + 1;
+      while (k < 13) {
+        const cell = RANKS[hi] + RANKS[k] + suffix;
+        if (has(cell)) {
+          let j = k;
+          while (j + 1 < 13 && has(RANKS[hi] + RANKS[j+1] + suffix)) j++;
+          const top = RANKS[hi] + RANKS[k] + suffix;
+          if (k === hi + 1 && j === k) parts.push(top);
+          else if (k === hi + 1) parts.push(RANKS[hi] + RANKS[j] + suffix + "+");
+          else if (k === j) parts.push(top);
+          else parts.push(top + "-" + RANKS[hi] + RANKS[j] + suffix);
+          k = j + 1;
+        } else k++;
+      }
+    }
+  }
+  return parts.join(", ");
+}
+
+async function post(url, body) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return r.json();
+}
+
+/* ---------------- components ---------------- */
+
+function Grid({ weights, onPaint }) {
+  const painting = useRef(null); // "add" | "remove" | null
+  useEffect(() => {
+    const up = () => (painting.current = null);
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
+  return (
+    <div className="grid13" role="grid" aria-label="Hand range matrix">
+      {Array.from({ length: 13 }).flatMap((_, i) =>
+        Array.from({ length: 13 }).map((_, j) => {
+          const id = cellId(i, j);
+          const w = weights[id] || 0;
+          const cls = [
+            "cell",
+            i === j ? "pair" : "",
+            j > i ? "suited" : "",
+            w >= 0.999 ? "on" : w > 0 ? "partial" : "",
+          ].join(" ");
+          return (
+            <button
+              key={id}
+              className={cls}
+              aria-pressed={w > 0}
+              title={id + (w > 0 && w < 1 ? ` (${Math.round(w*100)}% of combos)` : "")}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                painting.current = w >= 0.999 ? "remove" : "add";
+                onPaint(id, painting.current === "add");
+              }}
+              onMouseEnter={() => {
+                if (painting.current) onPaint(id, painting.current === "add");
+              }}
+            >
+              {id.slice(0, 2)}{id.length === 3 ? id[2] : ""}
+              {w > 0 && w < 0.999 && (
+                <span className="frac" style={{ width: `${w * 100}%` }} />
+              )}
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function DeckPicker({ board, dead, clickMode, setClickMode, onToggle }) {
+  return (
+    <div>
+      <div className="board-slots">
+        {Array.from({ length: 5 }).map((_, i) => {
+          const c = board[i];
+          const red = c && (c[1] === "h" || c[1] === "d");
+          return (
+            <div key={i}>
+              <div className={"slot" + (c ? " filled" : "") + (red ? " red" : "")}>
+                {c ? c[0] + {s:"♠",h:"♥",d:"♦",c:"♣"}[c[1]] : ""}
+              </div>
+              <div className="slot-name">{["FLOP","FLOP","FLOP","TURN","RIVER"][i]}</div>
+            </div>
+          );
+        })}
+        <div className="click-mode" role="radiogroup" aria-label="Card click assigns to">
+          <button className={clickMode === "board" ? "on" : ""}
+                  onClick={() => setClickMode("board")}>Board</button>
+          <button className={clickMode === "dead" ? "on" : ""}
+                  onClick={() => setClickMode("dead")}>Dead {dead.length ? `(${dead.length})` : ""}</button>
+        </div>
+      </div>
+      <div className="deck">
+        {SUITS.flatMap(([s, sym, color]) =>
+          RANKS.split("").map((r) => {
+            const card = r + s;
+            const inB = board.includes(card);
+            const inD = dead.includes(card);
+            return (
+              <button key={card}
+                className={`dcard ${color} ${inB ? "used-board" : ""} ${inD ? "used-dead" : ""}`}
+                onClick={() => onToggle(card)}
+                aria-pressed={inB || inD}>
+                <span>{r}</span><span>{sym}</span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Results({ res, colors }) {
+  if (!res) return (
+    <p className="empty-note">Deal the math to see who's ahead.</p>
+  );
+  const fmt = (x) => (x * 100).toFixed(2) + "%";
+  return (
+    <div className="results">
+      {res.players.map((p, i) => (
+        <div className="res-row" key={i}>
+          <div className="res-head">
+            <span className="dot" style={{ background: colors[i] }} />
+            <span>P{i + 1}</span>
+            <span className="rng" title={p.range}>{p.range}</span>
+            <span className="eq">{fmt(p.equity)}</span>
+          </div>
+          <div className="bar">
+            <div className="fill" style={{ width: `${p.equity * 100}%`, background: colors[i] }} />
+          </div>
+          <div className="res-sub">
+            <span>win {fmt(p.win)}</span>
+            <span>tie {fmt(p.tie)}</span>
+            <span>{p.combos} combos</span>
+            {p.ci95 != null && <span>± {(p.ci95 * 100).toFixed(2)} (95% CI)</span>}
+          </div>
+        </div>
+      ))}
+      <div className="res-meta">
+        <span>{res.mode === "enumeration" ? "exact enumeration" : "monte carlo"}</span>
+        <span>{res.samples.toLocaleString()} {res.mode === "enumeration" ? "boards" : "trials"}</span>
+        <span>{res.elapsed}s</span>
+        {res.board && <span>board: {res.board}</span>}
+        {res.cached && <span className="badge">cached</span>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- app ---------------- */
+
+function App() {
+  const [players, setPlayers] = useState([
+    { text: "QQ+, AKs, AKo", weights: {}, combos: null, error: null },
+    { text: "random",        weights: {}, combos: null, error: null },
+  ]);
+  const [active, setActive] = useState(0);
+  const [board, setBoard] = useState([]);
+  const [dead, setDead] = useState([]);
+  const [clickMode, setClickMode] = useState("board");
+  const [mode, setMode] = useState("auto");
+  const [trials, setTrials] = useState(100000);
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [apiError, setApiError] = useState(null);
+  const debounce = useRef(null);
+
+  const validate = useCallback((idx, text) => {
+    clearTimeout(debounce.current);
+    debounce.current = setTimeout(async () => {
+      if (!text.trim()) return;
+      const out = await post("/api/range/expand", { range: text });
+      setPlayers((ps) => ps.map((p, i) => i !== idx ? p : {
+        ...p,
+        weights: out.ok ? out.matrix : p.weights,
+        combos: out.ok ? out.combos : null,
+        error: out.ok ? null : out.error,
+      }));
+    }, 250);
+  }, []);
+
+  useEffect(() => { players.forEach((p, i) => validate(i, p.text)); }, []); // initial
+
+  const setText = (idx, text) => {
+    setPlayers((ps) => ps.map((p, i) => i === idx ? { ...p, text } : p));
+    validate(idx, text);
+  };
+
+  const paint = (cell, add) => {
+    const p = players[active];
+    const full = new Set(Object.entries(p.weights)
+      .filter(([, w]) => w >= 0.999).map(([c]) => c));
+    if (add) full.add(cell); else full.delete(cell);
+    const weights = {};
+    full.forEach((c) => (weights[c] = 1));
+    const text = cellsToText(full) || "";
+    setPlayers((ps) => ps.map((q, i) =>
+      i === active ? { ...q, weights, text, combos: null, error: null } : q));
+    validate(active, text);
+  };
+
+  const toggleCard = (card) => {
+    setRes(null);
+    if (board.includes(card)) return setBoard(board.filter((c) => c !== card));
+    if (dead.includes(card)) return setDead(dead.filter((c) => c !== card));
+    if (clickMode === "board") {
+      if (board.length < 5) setBoard([...board, card]);
+    } else setDead([...dead, card]);
+  };
+
+  const addPlayer = () => {
+    if (players.length >= 6) return;
+    setPlayers([...players, { text: "random", weights: {}, combos: 1326, error: null }]);
+    setActive(players.length);
+  };
+  const removePlayer = (idx) => {
+    if (players.length <= 2) return;
+    const next = players.filter((_, i) => i !== idx);
+    setPlayers(next);
+    setActive(Math.min(active, next.length - 1));
+  };
+
+  const calculate = async () => {
+    setBusy(true); setApiError(null); setRes(null);
+    try {
+      const out = await post("/api/equity", {
+        players: players.map((p) => p.text),
+        board: board.join(""),
+        dead: dead.join(""),
+        mode, trials: Number(trials) || 100000,
+      });
+      if (out.ok) setRes(out); else setApiError(out.error || "Calculation failed");
+    } catch (e) {
+      setApiError("Could not reach the server — is `python run.py` running?");
+    } finally { setBusy(false); }
+  };
+
+  const ap = players[active];
+  return (
+    <div className="wrap">
+      <header>
+        <h1>Poker<span className="pip">EQ</span></h1>
+        <span className="tagline">
+          range vs range equity · <em>exact when it can be, sampled when it must be</em>
+        </span>
+      </header>
+
+      <div className="cols">
+        {/* left: the grid */}
+        <section>
+          <div className="panel-label">
+            Range — player {active + 1}
+          </div>
+          <Grid weights={ap.weights} onPaint={paint} />
+          <p className="grid-hint">
+            Click or drag to paint. Upper triangle is suited, lower is offsuit,
+            the diagonal is pairs. A brass sliver marks cells only partially
+            covered by typed syntax (e.g. one exact combo).
+          </p>
+        </section>
+
+        {/* right: players, board, results */}
+        <section>
+          <div className="cardpanel">
+            <div className="panel-label">Players</div>
+            <div className="player-row">
+              {players.map((p, i) => (
+                <button key={i}
+                  className={"ptab" + (i === active ? " active" : "")}
+                  onClick={() => setActive(i)}>
+                  <span className="dot" style={{ background: PCOLORS[i] }} />
+                  P{i + 1}
+                  {players.length > 2 && (
+                    <span className="ptab-x" role="button" aria-label={`Remove player ${i+1}`}
+                      onClick={(e) => { e.stopPropagation(); removePlayer(i); }}>×</span>
+                  )}
+                </button>
+              ))}
+              {players.length < 6 && (
+                <button className="addp" onClick={addPlayer}>+ seat</button>
+              )}
+            </div>
+            <input
+              className={"range-input" + (ap.error ? " bad" : "")}
+              value={ap.text}
+              onChange={(e) => setText(active, e.target.value)}
+              spellCheck="false"
+              aria-label={`Range for player ${active + 1}`}
+              placeholder="e.g. 22+, A2s+, KTo+, AhKd"
+            />
+            <div className="range-meta">
+              {ap.error
+                ? <span className="err">{ap.error}</span>
+                : ap.combos != null ? `${ap.combos} combos` : ""}
+            </div>
+            <div className="presets">
+              {PRESETS.map(([label, text]) => (
+                <button key={label} className="preset"
+                  onClick={() => setText(active, text)}>{label}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="cardpanel">
+            <div className="panel-label">Board</div>
+            <DeckPicker board={board} dead={dead}
+              clickMode={clickMode} setClickMode={setClickMode}
+              onToggle={toggleCard} />
+          </div>
+
+          <div className="cardpanel">
+            <div className="panel-label">Showdown</div>
+            <div className="controls">
+              <select value={mode} onChange={(e) => setMode(e.target.value)}
+                aria-label="Calculation mode">
+                <option value="auto">Auto</option>
+                <option value="enum">Exact</option>
+                <option value="mc">Monte Carlo</option>
+              </select>
+              <input className="trials-in" type="number" min="1000" step="10000"
+                value={trials} onChange={(e) => setTrials(e.target.value)}
+                aria-label="Monte Carlo trials" />
+              <button className="go" onClick={calculate} disabled={busy}>
+                {busy ? "Dealing…" : "Deal the math"}
+              </button>
+            </div>
+            {apiError && <div className="err-banner">{apiError}</div>}
+            <Results res={res} colors={PCOLORS} />
+          </div>
+        </section>
+      </div>
+
+      <footer>
+        <b>Study tool.</b> Run it away from the table — real-time assistance
+        violates the terms of service of most poker sites. Exact mode
+        enumerates every runout; Monte Carlo reports a 95% confidence interval
+        so you know how much to trust the number.
+      </footer>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
